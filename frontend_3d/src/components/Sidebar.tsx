@@ -72,7 +72,7 @@ export function Sidebar({
       </div>
 
       {/* Navigation Links */}
-      <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-1">
+      <nav data-lenis-prevent className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain px-3 py-1">
         {navItems.map((item) => {
           const Icon = item.icon
           const isActive = active === item.id

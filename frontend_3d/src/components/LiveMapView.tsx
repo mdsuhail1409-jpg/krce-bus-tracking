@@ -41,15 +41,18 @@ export function LiveMapView({ buses }: { buses: BusRecord[] }) {
 
       <div className="grid gap-5 lg:grid-cols-12">
         {/* Active Fleet Selector Panel */}
-        <div className="glass-panel flex max-h-[600px] flex-col rounded-3xl p-4 lg:col-span-4">
-          <div className="mb-3 flex items-center justify-between">
+        <div className="glass-panel flex h-[600px] min-h-0 flex-col rounded-3xl p-4 lg:col-span-4">
+          <div className="mb-3 flex shrink-0 items-center justify-between">
             <span className="font-display text-sm font-bold text-[#fbf0d9]">
               Active Fleet ({buses.length})
             </span>
             <span className="text-[11px] text-[var(--text-muted)]">Select bus</span>
           </div>
 
-          <div className="flex-1 space-y-2.5 overflow-y-auto pr-1">
+          <div
+            data-lenis-prevent
+            className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain pr-1.5"
+          >
             {buses.map((bus) => {
               const isSelected = bus.id === selectedBus?.id
               const st = bus.live?.status || 'offline'

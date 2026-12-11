@@ -90,7 +90,25 @@ export default function App() {
   }, [isLight])
 
   useEffect(() => {
-    const lenis = new Lenis({ duration: 1.05, smoothWheel: true })
+    const lenis = new Lenis({
+      duration: 1.05,
+      smoothWheel: true,
+      prevent: (node: HTMLElement) => {
+        let el: HTMLElement | null = node
+        while (el) {
+          if (el.hasAttribute('data-lenis-prevent') || el.classList.contains('gm-style')) {
+            return true
+          }
+          const style = window.getComputedStyle(el)
+          const overflowY = style.overflowY
+          if ((overflowY === 'auto' || overflowY === 'scroll') && el.scrollHeight > el.clientHeight) {
+            return true
+          }
+          el = el.parentElement
+        }
+        return false
+      },
+    })
     let rafId = 0
     function raf(time: number) {
       lenis.raf(time)
@@ -163,17 +181,17 @@ export default function App() {
               prev.map((b) =>
                 b.id === data.bus_id
                   ? {
-                      ...b,
-                      live: {
-                        ...(b.live || { bus_id: b.id }),
-                        lat: data.lat,
-                        lon: data.lon,
-                        speed: data.speed,
-                        heading: data.heading,
-                        passengers: data.passengers,
-                        status: data.status || 'moving',
-                      },
-                    }
+                    ...b,
+                    live: {
+                      ...(b.live || { bus_id: b.id }),
+                      lat: data.lat,
+                      lon: data.lon,
+                      speed: data.speed,
+                      heading: data.heading,
+                      passengers: data.passengers,
+                      status: data.status || 'moving',
+                    },
+                  }
                   : b
               )
             )
@@ -474,11 +492,10 @@ export default function App() {
 
       {toast && (
         <div
-          className={`fixed bottom-5 right-5 z-50 rounded-2xl border px-4 py-2.5 text-xs font-semibold shadow-2xl backdrop-blur-xl ${
-            toast.tone === 'err'
-              ? 'border-red-500/40 bg-red-950/90 text-red-200'
-              : 'border-[#e5c287]/45 bg-[#121622]/95 text-[#fbf0d9]'
-          }`}
+          className={`fixed bottom-5 right-5 z-50 rounded-2xl border px-4 py-2.5 text-xs font-semibold shadow-2xl backdrop-blur-xl ${toast.tone === 'err'
+            ? 'border-red-500/40 bg-red-950/90 text-red-200'
+            : 'border-[#e5c287]/45 bg-[#121622]/95 text-[#fbf0d9]'
+            }`}
         >
           {toast.msg}
         </div>
