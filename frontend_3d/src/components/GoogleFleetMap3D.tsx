@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { Crosshair, Minus, Plus } from 'lucide-react'
 import type { BusRecord } from '../types/admin'
-import { COLLEGE_LAT, COLLEGE_LON, STOP_COORDS } from '../lib/stops'
+import {
+  COLLEGE_LAT,
+  COLLEGE_LON,
+  DEFAULT_BUS_STOPS,
+  getDistanceMeters,
+  getStopCoords,
+} from '../lib/stops'
 import { loadGoogleMaps, OBSIDIAN_GOLD_MAP_STYLE } from '../lib/googleMaps'
 import { render3DBusIcon } from '../lib/bus3dIconRenderer'
 import { soundFX } from '../lib/sound'
@@ -13,18 +19,60 @@ interface BusOverlayHandle {
   destroy: () => void
 }
 
+const osrmCache = new Map<string, google.maps.LatLngLiteral[]>()
+
+async function fetchOsrmRoadPath(points: { lat: number; lng: number }[]): Promise<google.maps.LatLngLiteral[]> {
+  if (points.length < 2) return points
+  const waypoints = points.map((p) => `${p.lng.toFixed(6)},${p.lat.toFixed(6)}`).join(';')
+  const cached = osrmCache.get(waypoints)
+  if (cached) return cached
+
+  try {
+    const res = await fetch(
+      `https://router.project-osrm.org/route/v1/driving/${waypoints}?overview=full&geometries=geojson`
+    )
+    const data = await res.json()
+    if (data?.routes?.length > 0 && data.routes[0]?.geometry?.coordinates?.length > 1) {
+      const roadPath: google.maps.LatLngLiteral[] = data.routes[0].geometry.coordinates.map(
+        (c: [number, number]) => ({ lat: c[1], lng: c[0] })
+      )
+      osrmCache.set(waypoints, roadPath)
+      return roadPath
+    }
+  } catch {
+    // fallback below if OSRM unreachable
+  }
+  return points
+}
+
+function resolveBusStops(bus: BusRecord): { name: string; lat: number; lng: number }[] {
+  const stopNames =
+    bus.stops && bus.stops.length > 0
+      ? bus.stops
+      : DEFAULT_BUS_STOPS[bus.id] || DEFAULT_BUS_STOPS[bus.number] || ['KRCE Campus']
+
+  const resolved: { name: string; lat: number; lng: number }[] = []
+  stopNames.forEach((name) => {
+    const coords = getStopCoords(name)
+    if (coords) {
+      resolved.push({ name, lat: coords[0], lng: coords[1] })
+    }
+  })
+  return resolved
+}
+
 function getBusLatLng(bus: BusRecord, index: number): { lat: number; lng: number } {
-  if (bus.live?.lat && bus.live?.lon) {
+  if (bus.live?.lat && bus.live?.lon && bus.live.status !== 'offline') {
     return { lat: bus.live.lat, lng: bus.live.lon }
   }
-  const lastStop = bus.stops?.[bus.stops.length - 1]
-  if (lastStop && STOP_COORDS[lastStop]) {
-    return { lat: STOP_COORDS[lastStop][0], lng: STOP_COORDS[lastStop][1] }
+  const stops = resolveBusStops(bus)
+  if (stops.length > 0) {
+    return { lat: stops[stops.length - 1].lat, lng: stops[stops.length - 1].lng }
   }
   const angle = (index / 7) * Math.PI * 2
   return {
-    lat: COLLEGE_LAT + Math.sin(angle) * 0.012,
-    lng: COLLEGE_LON + Math.cos(angle) * 0.015,
+    lat: COLLEGE_LAT + Math.sin(angle) * 0.01,
+    lng: COLLEGE_LON + Math.cos(angle) * 0.01,
   }
 }
 
@@ -42,8 +90,9 @@ export function GoogleFleetMap3D({
   const mapDivRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<google.maps.Map | null>(null)
   const busOverlaysRef = useRef<Map<string, BusOverlayHandle>>(new Map())
-  const routePolylineRef = useRef<google.maps.Polyline | null>(null)
+  const routePolylinesRef = useRef<google.maps.Polyline[]>([])
   const stopMarkersRef = useRef<google.maps.Marker[]>([])
+  const lastFittedBusRef = useRef<string | null>(null)
   const [mapReady, setMapReady] = useState(false)
   const [mapError, setMapError] = useState('')
 
@@ -215,54 +264,141 @@ export function GoogleFleetMap3D({
     })
   }, [buses, selectedBus?.id, mapReady, onSelectBus])
 
+  // Draw road-snapped OSRM route for the selected bus
   useEffect(() => {
     const map = mapRef.current
     if (!mapReady || !map || !window.google?.maps) return
 
-    if (routePolylineRef.current) {
-      routePolylineRef.current.setMap(null)
-      routePolylineRef.current = null
-    }
-    stopMarkersRef.current.forEach((m) => m.setMap(null))
-    stopMarkersRef.current = []
+    let cancelled = false
 
-    if (!selectedBus?.stops?.length) return
+    const clearRoute = () => {
+      routePolylinesRef.current.forEach((p) => p.setMap(null))
+      routePolylinesRef.current = []
+      stopMarkersRef.current.forEach((m) => m.setMap(null))
+      stopMarkersRef.current = []
+    }
+
+    clearRoute()
+    if (!selectedBus) return
 
     const g = window.google
-    const path: google.maps.LatLngLiteral[] = []
-    selectedBus.stops.forEach((stop) => {
-      const c = STOP_COORDS[stop]
-      if (c) {
-        const pt = { lat: c[0], lng: c[1] }
-        path.push(pt)
-        const mk = new g.maps.Marker({
-          position: pt,
-          map,
-          title: stop,
-          icon: {
-            path: g.maps.SymbolPath.CIRCLE,
-            scale: 4.5,
-            fillColor: '#f3d59b',
-            fillOpacity: 0.95,
-            strokeColor: '#07090e',
-            strokeWeight: 1.5,
-          },
-        })
-        stopMarkersRef.current.push(mk)
-      }
+    const stopPts = resolveBusStops(selectedBus)
+    if (stopPts.length === 0) return
+
+    const bounds = new g.maps.LatLngBounds()
+    stopPts.forEach((pt, idx) => {
+      bounds.extend({ lat: pt.lat, lng: pt.lng })
+      const isEnd = idx === 0 || idx === stopPts.length - 1
+      const mk = new g.maps.Marker({
+        position: { lat: pt.lat, lng: pt.lng },
+        map,
+        title: `${pt.name} (Stop ${idx + 1})`,
+        icon: {
+          path: g.maps.SymbolPath.CIRCLE,
+          scale: isEnd ? 6 : 4.5,
+          fillColor: isEnd ? '#fbf0d9' : '#e5c287',
+          fillOpacity: 0.95,
+          strokeColor: '#07090e',
+          strokeWeight: 1.5,
+        },
+      })
+      stopMarkersRef.current.push(mk)
     })
 
-    if (path.length >= 2) {
-      routePolylineRef.current = new g.maps.Polyline({
-        path,
-        geodesic: true,
-        strokeColor: '#e5c287',
-        strokeOpacity: 0.85,
-        strokeWeight: 3.5,
-        map,
-      })
+    const live = selectedBus.live
+    const hasLiveGps = Boolean(live && live.status !== 'offline' && live.lat != null && live.lon != null)
+    const isForward = !(live && live.direction === 'reverse')
+    const travelStops = isForward ? stopPts : [...stopPts].reverse()
+
+    const renderRoadRoute = async () => {
+      if (hasLiveGps && live) {
+        const busPt = { lat: live.lat, lng: live.lon }
+        bounds.extend(busPt)
+
+        let closestIdx = 0
+        let minD = Infinity
+        travelStops.forEach((s, i) => {
+          const d = getDistanceMeters(busPt.lat, busPt.lng, s.lat, s.lng)
+          if (d < minD) {
+            minD = d
+            closestIdx = i
+          }
+        })
+
+        const completedPts = [...travelStops.slice(0, closestIdx + 1), busPt]
+        const remainingPts = [busPt, ...travelStops.slice(closestIdx + 1)]
+
+        const [completedRoad, remainingRoad] = await Promise.all([
+          fetchOsrmRoadPath(completedPts),
+          fetchOsrmRoadPath(remainingPts),
+        ])
+        if (cancelled) return
+
+        if (completedRoad.length >= 2) {
+          routePolylinesRef.current.push(
+            new g.maps.Polyline({
+              path: completedRoad,
+              strokeColor: '#10b981',
+              strokeOpacity: 0.92,
+              strokeWeight: 5,
+              zIndex: 20,
+              map,
+            })
+          )
+        }
+        if (remainingRoad.length >= 2) {
+          routePolylinesRef.current.push(
+            new g.maps.Polyline({
+              path: remainingRoad,
+              strokeColor: '#e5c287',
+              strokeOpacity: 0,
+              icons: [
+                {
+                  icon: { path: 'M 0,-1 0,1', strokeOpacity: 0.95, strokeColor: '#e5c287', scale: 3 },
+                  offset: '0',
+                  repeat: '14px',
+                },
+              ],
+              zIndex: 20,
+              map,
+            })
+          )
+        }
+      } else {
+        const fullRoad = await fetchOsrmRoadPath(travelStops)
+        if (cancelled) return
+        if (fullRoad.length >= 2) {
+          routePolylinesRef.current.push(
+            new g.maps.Polyline({
+              path: fullRoad,
+              strokeColor: '#e5c287',
+              strokeOpacity: 0.88,
+              strokeWeight: 4.5,
+              zIndex: 20,
+              map,
+            })
+          )
+        }
+      }
+
+      if (!cancelled && lastFittedBusRef.current !== selectedBus.id) {
+        lastFittedBusRef.current = selectedBus.id
+        if (hasLiveGps && live) {
+          map.panTo({ lat: live.lat, lng: live.lon })
+          map.setZoom(13)
+        } else if (stopPts.length >= 2) {
+          map.fitBounds(bounds, 48)
+        }
+      }
     }
-  }, [selectedBus?.id, mapReady])
+
+    renderRoadRoute()
+
+    return () => {
+      cancelled = true
+      clearRoute()
+    }
+  }, [selectedBus?.id, selectedBus?.live?.lat, selectedBus?.live?.lon, selectedBus?.live?.status, selectedBus?.live?.direction, mapReady])
 
   const adjustZoom = (delta: number) => {
     soundFX.playClick()
@@ -275,6 +411,7 @@ export function GoogleFleetMap3D({
     soundFX.playClick()
     const map = mapRef.current
     if (!map) return
+    lastFittedBusRef.current = null
     map.panTo({ lat: 10.855, lng: 78.718 })
     map.setZoom(12)
   }
@@ -298,13 +435,12 @@ export function GoogleFleetMap3D({
           </div>
           <div className="mt-0.5 flex items-center gap-2 text-[11px] text-[#a1a8b8]">
             <span
-              className={`h-2 w-2 rounded-full ${
-                selectedBus.live?.status === 'moving'
-                  ? 'bg-emerald-400'
-                  : selectedBus.live?.status === 'idle' || selectedBus.live?.status === 'warning'
-                    ? 'bg-amber-400'
-                    : 'bg-slate-400'
-              }`}
+              className={`h-2 w-2 rounded-full ${selectedBus.live?.status === 'moving'
+                ? 'bg-emerald-400'
+                : selectedBus.live?.status === 'idle' || selectedBus.live?.status === 'warning'
+                  ? 'bg-amber-400'
+                  : 'bg-slate-400'
+                }`}
             />
             <span>
               {selectedBus.live?.status === 'moving'
@@ -348,4 +484,3 @@ export function GoogleFleetMap3D({
     </div>
   )
 }
-

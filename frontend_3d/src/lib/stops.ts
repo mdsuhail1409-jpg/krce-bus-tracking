@@ -28,24 +28,55 @@ export const STOP_COORDS: Record<string, [number, number]> = {
   'SIT': [10.8073, 78.7270],
   'Ambigapuram': [10.7994, 78.7297],
   'Manjathidal': [10.7928, 78.7323],
-  'Armory Gate': [10.7900237, 78.7332995],
+  'Armory Gate': [10.790023733981762, 78.73329950112438],
   'Panjayat Office': [10.7863, 78.7348],
   'Allathur': [10.780318, 78.741374],
   'Kalkandar Kottai': [10.780318, 78.741374],
-  'BVM Trichy': [10.8025608, 78.7281745],
-  'Kadai Veethi': [10.7878895, 78.7345896],
-  'Mandabam': [10.7848578, 78.7379441],
-  'Aathupalam': [10.7805393, 78.7413398],
+  'BVM Trichy': [10.802560828249527, 78.72817457412987],
+  'Kadai Veethi': [10.787889548786595, 78.73458964366377],
+  'Mandabam': [10.784857884299807, 78.73794418059305],
+  'Aathupalam': [10.78053936291256, 78.74133985720921],
 }
 
-/** Project real Trichy lat/lon coordinates around KRCE Campus into 3D diorama space. */
-export function latLonToScene(lat: number, lon: number): [number, number, number] {
-  const scaleX = 115
-  const scaleZ = 115
-  const x = (lon - COLLEGE_LON) * scaleX
-  const z = -(lat - COLLEGE_LAT) * scaleZ
-  // Clamp neatly so outliers still sit inside the diorama perimeter
-  const clampedX = Math.max(-14, Math.min(14, x))
-  const clampedZ = Math.max(-10, Math.min(14, z))
-  return [clampedX, 0, clampedZ]
+export const DEFAULT_BUS_STOPS: Record<string, string[]> = {
+  B01: ['KRCE Campus', 'Samayapuram', 'Woraiyur Bus Stand', 'Woraiyur Town', 'Gandhi Market'],
+  'TN-01': ['KRCE Campus', 'Samayapuram', 'Woraiyur Bus Stand', 'Woraiyur Town', 'Gandhi Market'],
+  B02: ['KRCE Campus', 'Panjappur', 'Srirangam', 'Cauvery Bridge', 'K.K. Nagar'],
+  'TN-02': ['KRCE Campus', 'Panjappur', 'Srirangam', 'Cauvery Bridge', 'K.K. Nagar'],
+  B03: ['KRCE Campus', 'Thuvakudi', 'Ariyamangalam', 'Cantonment', 'Collector Office'],
+  'TN-03': ['KRCE Campus', 'Thuvakudi', 'Ariyamangalam', 'Cantonment', 'Collector Office'],
+  B04: ['KRCE Campus', 'Palakarai', 'Chatram Bus Stand', 'Central', 'Junction'],
+  'TN-04': ['KRCE Campus', 'Palakarai', 'Chatram Bus Stand', 'Central', 'Junction'],
+  B05: ['KRCE Campus', 'Thillai Nagar', 'Mannarpuram', 'Rockfort', 'Chinthamani'],
+  'TN-05': ['KRCE Campus', 'Thillai Nagar', 'Mannarpuram', 'Rockfort', 'Chinthamani'],
+  B06: ['KRCE Campus', 'TVS Tollgate', 'SIT', 'Ambigapuram', 'Manjathidal', 'Armory Gate', 'Panjayat Office', 'Kalkandar Kottai'],
+  'TN-06': ['KRCE Campus', 'TVS Tollgate', 'SIT', 'Ambigapuram', 'Manjathidal', 'Armory Gate', 'Panjayat Office', 'Kalkandar Kottai'],
+  B07: ['KRCE Campus', 'BVM Trichy', 'Armory Gate', 'Kadai Veethi', 'Mandabam', 'Aathupalam'],
+  'TN-07': ['KRCE Campus', 'BVM Trichy', 'Armory Gate', 'Kadai Veethi', 'Mandabam', 'Aathupalam'],
+}
+
+export function getStopCoords(name?: string | null): [number, number] | null {
+  if (!name) return null
+  const trimmed = name.trim()
+  if (STOP_COORDS[trimmed]) return STOP_COORDS[trimmed]
+  const lower = trimmed.toLowerCase()
+  for (const [k, v] of Object.entries(STOP_COORDS)) {
+    if (k.toLowerCase() === lower) return v
+  }
+  for (const [k, v] of Object.entries(STOP_COORDS)) {
+    if (lower.includes(k.toLowerCase()) || k.toLowerCase().includes(lower)) return v
+  }
+  return null
+}
+
+export function getDistanceMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const R = 6371e3
+  const phi1 = (lat1 * Math.PI) / 180
+  const phi2 = (lat2 * Math.PI) / 180
+  const dPhi = ((lat2 - lat1) * Math.PI) / 180
+  const dLambda = ((lon2 - lon1) * Math.PI) / 180
+  const a =
+    Math.sin(dPhi / 2) * Math.sin(dPhi / 2) +
+    Math.cos(phi1) * Math.cos(phi2) * Math.sin(dLambda / 2) * Math.sin(dLambda / 2)
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
 }

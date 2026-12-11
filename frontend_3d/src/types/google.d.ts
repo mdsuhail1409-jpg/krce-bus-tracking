@@ -11,11 +11,16 @@ declare namespace google.maps {
   class LatLng {
     constructor(lat: number, lng: number)
   }
+  class LatLngBounds {
+    extend(point: LatLng | LatLngLiteral): LatLngBounds
+  }
   class Map {
     constructor(el: HTMLElement, opts: Record<string, unknown>)
     getZoom(): number | undefined
     setZoom(zoom: number): void
+    setCenter(latLng: LatLngLiteral): void
     panTo(latLng: LatLngLiteral): void
+    fitBounds(bounds: LatLngBounds, padding?: number): void
   }
   class Marker {
     constructor(opts: Record<string, unknown>)
@@ -39,4 +44,3 @@ declare namespace google.maps {
 interface Window {
   google?: typeof google
 }
-
