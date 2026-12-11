@@ -5,11 +5,13 @@ Creates and configures the FastAPI app with all middleware, routes, and lifecycl
 
 import asyncio
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import sentry_sdk
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.staticfiles import StaticFiles
 from sentry_sdk.integrations.fastapi import FastApiIntegration
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
@@ -121,5 +123,10 @@ def create_app() -> FastAPI:
 
     # Register WebSocket endpoint (must be on app directly, not via APIRouter)
     app.websocket("/ws")(websocket_ep)
+
+    # Serve prebuilt 3D Admin Portal assets
+    admin3d_dir = Path(__file__).resolve().parent.parent / "static" / "admin3d"
+    if admin3d_dir.exists():
+        app.mount("/admin3d", StaticFiles(directory=str(admin3d_dir)), name="admin3d")
 
     return app

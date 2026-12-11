@@ -58,3 +58,10 @@ security_audit.py
 security_audit_report.json
 *.jpeg
 *.jpg
+
+# 3D Admin Portal build & local dev artifacts
+frontend_3d/node_modules/
+frontend_3d/dist/
+frontend_3d/*.tsbuildinfo
+!frontend_3d/public/assets/*.jpg
+!backend/static/admin3d/assets/*.jpg
